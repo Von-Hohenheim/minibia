@@ -9,7 +9,7 @@ const createRow=(id,name,detail,hp)=>{
     '.battle-window-target-sub':{textContent:detail},
     '.battle-window-bar-wrapper .bar-text':{textContent:hp},
   };
-  return {id,isConnected:true,getClientRects(){return hidden?[]:[{}]},querySelector(key){return cells[key]||null},cells};
+  return {id,style:{display:hp==='???'?'none':'flex',borderColor:'black'},isConnected:true,getClientRects(){return hidden?[]:[{}]},querySelector(key){return cells[key]||null},cells};
 };
 const rows=[
  createRow('7550498','Cuitlahuac','LVL 45 [EK]','734 / 740'),
@@ -39,6 +39,9 @@ let snapshot=bot.xray.inspectBattleList();
 assert.equal(snapshot.windowVisible,true);
 assert.equal(snapshot.count,6);
 assert.equal(snapshot.entries[0].health,734);
+assert.equal(snapshot.entries[0].healthPercent,734/740*100);
+assert.equal(bot.xray.getActiveBattleTargets().length,2);
+assert.equal(bot.xray.getSelectedBattleTarget(),null);
 assert.equal(snapshot.entries[2].health,null);
 assert.equal(snapshot.entries[2].healthText,null);
 visible=false;hidden=true;
@@ -57,6 +60,14 @@ assert.ok(snapshot.lastChangedWhileHiddenAt > 0);
 assert.equal(snapshot.hiddenChangesObserved,1);
 snapshot=bot.xray.inspectBattleList();
 assert.equal(snapshot.hiddenChangesObserved,1,'avoid counting unchanged rows');
+rows[0].style.borderColor='red';
+assert.equal(bot.xray.getSelectedBattleTarget().id,rows[0].id);
+rows[1].style.borderColor='red';
+assert.equal(bot.xray.getSelectedBattleTarget(),null);
+rows[1].style.display='none';
+assert.equal(bot.xray.getActiveBattleTargets().length,1);
+assert.equal(bot.xray.getSelectedBattleTarget().id,rows[0].id);
+assert.equal(bot.xray.getBattleListCreatures().length,6);
 assert.equal(bot.xray.inspectSources().gameClientDescriptor,'protected-accessor');
 visible=true;hidden=false;
 snapshot=bot.xray.inspectBattleList();

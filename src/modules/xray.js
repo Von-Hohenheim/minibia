@@ -124,6 +124,10 @@ window.__minibiaCopilotBundle.installXrayModule = function installXrayModule(bot
         health: match ? Number(match[1]) : null,
         maxHealth: match ? Number(match[2]) : null,
         healthText: rawHealth && rawHealth !== "???" ? rawHealth : null,
+        active: row.style?.display === 'flex',
+        selected: row.style?.display === 'flex' && /^(red|rgb\(255,\s*0,\s*0\))$/i.test(row.style?.borderColor || ''),
+        healthPercent: match && Number(match[2]) > 0 && Number(match[1]) <= Number(match[2])
+          ? Number(match[1]) / Number(match[2]) * 100 : null,
         position: null,
         type: null,
         source: 'battle-list-dom',
@@ -132,7 +136,7 @@ window.__minibiaCopilotBundle.installXrayModule = function installXrayModule(bot
 
     // Cambios en filas o HP con Battle cerrada sirven como evidencia
     // de actualización. Que no haya cambios NO prueba que estén obsoletas.
-    const signature = JSON.stringify(entries.map(e => [e.id,e.name,e.detail,e.healthText]));
+    const signature = JSON.stringify(entries.map(e => [e.id,e.name,e.detail,e.healthText,e.active,e.selected]));
     if (windowVisible) {
       state.battleHiddenSinceAt = null;
       state.battleLastChangedWhileHiddenAt = null;
@@ -167,6 +171,15 @@ window.__minibiaCopilotBundle.installXrayModule = function installXrayModule(bot
 
   function getBattleListCreatures() {
     return getBattleListSnapshot().entries;
+  }
+
+  function getActiveBattleTargets() {
+    return getBattleListCreatures().filter(entry => entry.active);
+  }
+
+  function getSelectedBattleTarget() {
+    const selected = getActiveBattleTargets().filter(entry => entry.selected);
+    return selected.length === 1 ? selected[0] : null;
   }
 
   function inspectBattleList() {
@@ -797,6 +810,8 @@ function inspectRadar() {
     getVisibleMonsters,
     getOverlayCreatures,
     getBattleListCreatures,
+    getActiveBattleTargets,
+    getSelectedBattleTarget,
     inspectBattleList,
     getRadarEntries,
     inspectRadar,
