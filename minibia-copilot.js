@@ -2286,8 +2286,7 @@ function inspectRadar() {
     stopOverlay({ persistEnabled: false });
     stopRadar({ persistEnabled: false });
   });
-};
-window.__minibiaCopilotBundle = window.__minibiaCopilotBundle || {};
+};window.__minibiaCopilotBundle = window.__minibiaCopilotBundle || {};
 
 window.__minibiaCopilotBundle.installPanicModule = function installPanicModule(bot) {
   const configStorageKey = "minibiaCopilot.panic.config";
