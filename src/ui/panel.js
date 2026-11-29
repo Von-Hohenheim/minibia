@@ -261,10 +261,47 @@ window.__minibiaCopilotBundle.installPanel = function installPanel(bot) {
   }
 
   function refreshAutoAttackStatus() {
-    const autoAttackToggle = document.getElementById("minibia-copilot-auto-attack-enabled");
-    if (!autoAttackToggle) return;
+    const toggle = document.getElementById("minibia-copilot-auto-attack-enabled");
+    const execute = document.getElementById("minibia-copilot-attack-dom-execute");
+    const label = document.getElementById("minibia-copilot-attack-dom-status");
+    const targetLabel = document.getElementById("minibia-copilot-attack-dom-target");
+    const hpBar = document.getElementById("minibia-copilot-attack-dom-hp");
+    if (!toggle || !label) return;
 
-    autoAttackToggle.checked = !!bot.attack?.status?.().running;
+    let status;
+    try { status = bot.attack?.status?.(); }
+    catch (error) {
+      label.textContent = `Error al consultar Auto Attack: ${error?.message || error}`;
+      if (hpBar) hpBar.value = 0;
+      if (targetLabel) targetLabel.textContent = "Objetivo: sin datos";
+      return;
+    }
+    const compatible = status?.source === "battle-list-dom" &&
+      typeof bot.attack?.start === "function" && typeof bot.attack?.stop === "function";
+    toggle.disabled = !compatible;
+    toggle.checked = !!status?.running;
+    if (execute) {
+      execute.disabled = !compatible;
+      // Reflect a confirmed session state, including a failed click. While
+      // stopped, keep the user's explicit choice until Start is pressed.
+      if (!compatible || status.running) execute.checked = compatible && !!status.executionEnabled;
+    }
+    const target = status?.currentTarget || (status?.running ? status?.previewTarget : null);
+    const percent = Number.isFinite(target?.healthPercent)
+      ? Math.max(0, Math.min(100, target.healthPercent)) : null;
+    const hp = Number.isFinite(target?.health) && Number.isFinite(target?.maxHealth)
+      ? ` · ${target.health}/${target.maxHealth} HP` : "";
+    const mode = !compatible ? "Auto Attack DOM V2 no disponible" :
+      !status.running ? "Detenido" : status.executionEnabled ? "Activo" : "Diagnóstico";
+    label.textContent = `${mode} · Candidatos permitidos: ${status?.nearbyMonsters?.length ?? 0}` +
+      (status?.lastError ? ` · Error: ${status.lastError}` : "");
+    if (targetLabel) targetLabel.textContent = target
+      ? `${status.currentTarget ? "Objetivo" : "Candidato"}: ${target.name}${hp}${percent === null ? "" : ` (${percent.toFixed(1)}%)`}`
+      : "Objetivo: ninguno";
+    if (hpBar) {
+      hpBar.hidden = percent === null;
+      hpBar.value = percent ?? 0;
+    }
   }
 
   function refreshCaveStatus() {
@@ -956,7 +993,7 @@ window.__minibiaCopilotBundle.installPanel = function installPanel(bot) {
 
     const names = bot.attack?.getPriorityTargets?.() || [];
     if (!names.length) {
-      list.innerHTML = '<div class="mc-small-note">No priority targets yet. Add a monster name above.</div>';
+      list.innerHTML = '<div class="mc-small-note">Sin monstruos permitidos. Agrega un nombre arriba.</div>';
     } else {
       list.innerHTML = names.map((name, index) => (
         `<div class="mc-priority-row" data-name="${escapeHtml(name)}">` +
@@ -2367,28 +2404,33 @@ function refreshAntiBotStatus() {
 
         <div class="mc-tab-pane" data-tab="combat" hidden>
           <div class="mc-section">
-            <div class="mc-label">Auto Attack</div>
-             <div class="mc-stack">
-
+            <div class="mc-label">Auto Attack · DOM</div>
+            <div class="mc-stack">
               <label class="mc-toggle">
                 <input type="checkbox" id="minibia-copilot-auto-attack-enabled" />
-                <span>Enable Auto Attack</span>
+                <span>Activar Auto Attack</span>
               </label>
-
               <label class="mc-toggle">
-                <input type="checkbox" id="minibia-copilot-auto-attack-melee" />
-                <span>Melee Mode</span>
+                <input type="checkbox" id="minibia-copilot-attack-dom-execute" />
+                <span>Habilitar selección mediante DOM (si está permitida)</span>
               </label>
-
-              <label class="mc-field" for="minibia-bot-auto-attack-hotkey">
-                <span class="mc-field-label">Target Hotkey (1-12)</span>
-                <input type="number" id="minibia-bot-auto-attack-hotkey" min="1" max="12" placeholder="3" />
-              </label>
-              <label class="mc-field" for="minibia-copilot-auto-attack-rune-hotkey">
-                <span class="mc-field-label">Rune Hotkey (1-12)</span>
-                <input type="number" id="minibia-copilot-auto-attack-rune-hotkey" min="1" max="12" placeholder="4" />
-              </label>
-              <div class="mc-small-note">El modo cuerpo a cuerpo utiliza la tecla de acceso rápido para seleccionar un objetivo y luego se coloca junto a él.</div>
+              <div class="mc-priority-block">
+                <label class="mc-field" for="minibia-copilot-attack-priority-input">
+                  <span class="mc-field-label">Monstruos permitidos (orden de prioridad)</span>
+                </label>
+                <div class="mc-inline">
+                  <input type="text" id="minibia-copilot-attack-priority-input" placeholder="Dragon" autocomplete="off" />
+                  <button type="button" class="mc-small-button" id="minibia-copilot-attack-priority-add">Agregar</button>
+                </div>
+                <div class="mc-list" id="minibia-copilot-attack-priority-list"></div>
+                <div class="mc-small-note">Sin nombres permitidos no hay candidatos. Primero se usa el orden de la lista y luego el menor porcentaje de HP.</div>
+              </div>
+              <div class="mc-heal-rule">
+                <div class="mc-small-note" id="minibia-copilot-attack-dom-status" role="status">Detenido</div>
+                <div id="minibia-copilot-attack-dom-target">Objetivo: ninguno</div>
+                <progress id="minibia-copilot-attack-dom-hp" max="100" value="0" aria-label="Vida del objetivo" hidden style="width:100%;height:10px;accent-color:#65d96b;"></progress>
+              </div>
+              <div class="mc-small-note">La selección se habilita por sesión. Runas, seguimiento, distancia y kiting todavía no disponibles.</div>
             </div>
           </div>
 
@@ -2877,10 +2919,7 @@ function refreshAntiBotStatus() {
     const autoHealManaEnabledInput = panel.querySelector("#minibia-copilot-auto-heal-mana-enabled");
     const autoHealManaHotkeyInput = panel.querySelector("#minibia-copilot-auto-heal-mana-hotkey");
     const autoAttackEnabledInput = panel.querySelector("#minibia-copilot-auto-attack-enabled");
-    const autoAttackMeleeInput = panel.querySelector("#minibia-copilot-auto-attack-melee");
-    const autoAttackRuneHotkeyInput = panel.querySelector("#minibia-copilot-auto-attack-rune-hotkey");
-    const autoAttackSafeDistanceInput = panel.querySelector("#minibia-copilot-auto-attack-safe-distance");
-    const autoAttackKiteInput = panel.querySelector("#minibia-copilot-auto-attack-kite");
+    const attackDomExecuteInput = panel.querySelector("#minibia-copilot-attack-dom-execute");
     const talkEnabledInput = panel.querySelector("#minibia-copilot-talk-enabled");
     const talkApiKeyInput = panel.querySelector("#minibia-copilot-talk-api-key");
     const talkPromptInput = panel.querySelector("#minibia-copilot-talk-prompt");
@@ -3618,27 +3657,6 @@ function refreshAntiBotStatus() {
       });
     }
 
-    if (autoAttackRuneHotkeyInput) {
-      autoAttackRuneHotkeyInput.value = bot.attack?.config?.runeHotbarSlot
-        ? String(bot.attack.config.runeHotbarSlot)
-        : "";
-      autoAttackRuneHotkeyInput.addEventListener("change", () => {
-        const rawValue = Number(autoAttackRuneHotkeyInput.value);
-        const runeHotbarSlot = Number.isFinite(rawValue) && rawValue >= 1 && rawValue <= 12
-          ? Math.trunc(rawValue)
-          : null;
-        autoAttackRuneHotkeyInput.value = runeHotbarSlot ? String(runeHotbarSlot) : "";
-        bot.attack.updateConfig({ runeHotbarSlot });
-      });
-    }
-
-    if (autoAttackMeleeInput) {
-      autoAttackMeleeInput.checked = bot.attack?.config?.meleeMode !== false;
-      autoAttackMeleeInput.addEventListener("change", () => {
-        bot.attack.updateConfig({ meleeMode: autoAttackMeleeInput.checked });
-      });
-    }
-
     const attackPriorityInput = panel.querySelector("#minibia-copilot-attack-priority-input");
     const attackPriorityAddButton = panel.querySelector("#minibia-copilot-attack-priority-add");
     const attackPriorityList = panel.querySelector("#minibia-copilot-attack-priority-list");
@@ -3687,40 +3705,31 @@ function refreshAntiBotStatus() {
 
     refreshAttackPriorityUI();
 
-    if (autoAttackSafeDistanceInput) {
-      autoAttackSafeDistanceInput.value = String(bot.attack?.config?.safeDistance ?? 4);
-      autoAttackSafeDistanceInput.addEventListener("change", () => {
-        const safeDistance = Math.max(1, Math.min(7, Number(autoAttackSafeDistanceInput.value) || 4));
-        autoAttackSafeDistanceInput.value = String(safeDistance);
-        bot.attack.updateConfig({ safeDistance });
-      });
-    }
-
-    if (autoAttackKiteInput) {
-      autoAttackKiteInput.checked = bot.attack?.config?.kitingEnabled !== false;
-      autoAttackKiteInput.addEventListener("change", () => {
-        bot.attack.updateConfig({ kitingEnabled: autoAttackKiteInput.checked });
+    if (attackDomExecuteInput) {
+      attackDomExecuteInput.checked = false;
+      attackDomExecuteInput.addEventListener("change", () => {
+        const status = bot.attack?.status?.();
+        if (status?.source !== "battle-list-dom") return;
+        if (status.running) {
+          const executeDomClicks = attackDomExecuteInput.checked;
+          // stop() clears execution; start() enables it only explicitly.
+          bot.attack.stop();
+          bot.attack.start({ executeDomClicks });
+        }
+        refreshAutoAttackStatus();
       });
     }
 
     if (autoAttackEnabledInput) {
-      autoAttackEnabledInput.checked = !!bot.attack?.status?.().running;
       autoAttackEnabledInput.addEventListener("change", () => {
-        const runeHotbarSlot = (() => {
-          const rawValue = Number(autoAttackRuneHotkeyInput?.value);
-          if (Number.isFinite(rawValue) && rawValue >= 1 && rawValue <= 12) {
-            return Math.trunc(rawValue);
-          }
-          return bot.attack.config.runeHotbarSlot ?? null;
-        })();
-        const meleeMode = !!autoAttackMeleeInput?.checked;
-
+        const status = bot.attack?.status?.();
+        if (status?.source !== "battle-list-dom") return;
         if (autoAttackEnabledInput.checked) {
-          bot.attack.start({ runeHotbarSlot, meleeMode });
+          bot.attack.start({ executeDomClicks: !!attackDomExecuteInput?.checked });
         } else {
           bot.attack.stop();
+          if (attackDomExecuteInput) attackDomExecuteInput.checked = false;
         }
-
         refreshAutoAttackStatus();
       });
     }
@@ -3851,6 +3860,9 @@ function refreshAntiBotStatus() {
     refreshCavePresetControls();
     refreshCaveClosestStatus();
     refreshCaveTransitionStatus();
+
+    const attackDomStatusTimerId = window.setInterval(refreshAutoAttackStatus, 1000);
+    bot.addCleanup(() => window.clearInterval(attackDomStatusTimerId));
 
     const visibleCreaturesTimerId = window.setInterval(refreshVisibleCreatures, 1000);
     bot.addCleanup(() => {
